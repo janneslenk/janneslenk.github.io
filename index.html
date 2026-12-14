@@ -112,7 +112,8 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
     <h2>Foto hochladen</h2>
     <button class="nav" id="pickFile">Datei auswählen (Explorer)</button>
     <div id="dz" tabindex="0" role="button">oder per Drag and Drop hierher ziehen<br><small>Mehrere Fotos auf einmal möglich. Der Pin landet am GPS-Ort des ersten Fotos mit Standort.</small></div>
-    <input id="file" type="file" accept="image/*" multiple hidden>
+    <button class="nav" id="mLoc" style="display:none">Aktuellen Handy-Standort verwenden</button>
+    <input id="file" type="file" accept="image/*,.heic,.heif" multiple hidden>
   </section>
 
   <section data-v="area">
@@ -275,7 +276,7 @@ function go(v,push=true){
   $$('section').forEach(s=>s.classList.toggle('on',s.dataset.v===v));
   $('#bar').classList.toggle('on',NEWV.includes(v));
   $('#bSave').disabled=$('#bDel').disabled=v!=='form'||RO;
-  $('#sc').scrollTop=0;
+  $('#sc').scrollTop=0;$('#mLoc').style.display='none';
   if(v==='filter')renderFilter();
   if(v==='pinman')setMode('pin','Auf die Karte tippen, um den Pin zu setzen.');
   else if(v==='street')setMode('street','Auf eine Straße tippen, sie wird komplett markiert.');
@@ -466,14 +467,31 @@ const dz=$('#dz');
 $('#pickFile').onclick=()=>$('#file').click();dz.onclick=()=>$('#file').click();dz.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')$('#file').click()};
 function shrink(file){return new Promise(res=>{const im=new Image(),u=URL.createObjectURL(file);im.onload=()=>{const k=Math.min(1,800/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.6))};im.onerror=()=>res(null);im.src=u})}
 async function photo(fl){
-  const fs=[...(fl||[])].filter(f=>f.type.startsWith('image/'));if(!fs.length)return;
-  const phs=(await Promise.all(fs.map(shrink))).filter(Boolean);
-  let gps=null;for(const f of fs){gps=await exifr.gps(f).catch(()=>null);if(gps&&gps.latitude!=null)break;gps=null}
-  if(gps){
-    map.flyTo([gps.latitude,gps.longitude],18,{duration:.8});
-    setTimeout(()=>newPin({lat:gps.latitude,lng:gps.longitude},phs),850);
-  }else{pendingPhoto=phs;setMode('pin','Kein Standort im Foto. Tippe auf die Karte, wo es entstanden ist.')}
+  const fs=[...(fl||[])].filter(f=>f.type.startsWith('image/')||/\.(jpe?g|heic|heif|png|webp)$/i.test(f.name));
+  if(!fs.length){hint('Das ist keine Bilddatei.');setTimeout(()=>hint(''),2500);return}
+  hint('Foto wird verarbeitet …');
+  try{
+    const gp=(async()=>{for(const f of fs){const g=window.exifr?await exifr.gps(f).catch(()=>null):null;if(g&&g.latitude!=null)return g}return null})();
+    const phs=(await Promise.all(fs.map(shrink))).filter(Boolean);
+    const gps=await gp;
+    if(!phs.length){hint('Das Foto konnte nicht geladen werden. Bitte ein JPEG-Foto wählen.');setTimeout(()=>hint(''),4000);return}
+    if(gps){
+      hint('');map.flyTo([gps.latitude,gps.longitude],18,{duration:.5});
+      setTimeout(()=>newPin({lat:gps.latitude,lng:gps.longitude},phs),550);
+    }else{
+      pendingPhoto=phs;setMode('pin','Im Foto ist kein Standort gespeichert. Tippe auf die Karte, wo es aufgenommen wurde, oder nutze den Handy-Standort.');
+      $('#mLoc').style.display='';
+    }
+  }catch(e){hint('Beim Verarbeiten des Fotos ist ein Fehler aufgetreten.');setTimeout(()=>hint(''),3500)}
 }
+$('#mLoc').onclick=()=>{
+  if(!navigator.geolocation){hint('Standort wird von diesem Browser nicht unterstützt.');return}
+  hint('Standort wird ermittelt …');
+  navigator.geolocation.getCurrentPosition(
+    q=>{const ll={lat:q.coords.latitude,lng:q.coords.longitude};map.flyTo(ll,18,{duration:.5});setTimeout(()=>newPin(ll),550)},
+    ()=>{hint('Standort nicht verfügbar. Tippe stattdessen auf die Karte.')},
+    {enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+};
 $('#dph').onclick=e=>{const b=e.target.closest('.rm');if(b){curPh.splice(+b.dataset.i,1);showPh()}};
 $('#addPh').onclick=()=>$('#file2').click();
 $('#file2').onchange=async e=>{const a=(await Promise.all([...e.target.files].map(shrink))).filter(Boolean);curPh.push(...a);showPh();e.target.value=''};
