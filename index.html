@@ -182,6 +182,11 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
     <input type="text" id="key" placeholder="Schlüssel einfügen">
     <button id="kb">Speichern</button></details>
     <label class="chk"><span>Dark Mode</span><span class="sw"><input type="checkbox" id="dark" role="switch"><b></b></span></label>
+    <details id="acc" open><summary>Anmeldung</summary>
+      <div id="aOut"><label for="am">E-Mail</label><input type="email" id="am" autocomplete="username"><label for="ap">Passwort</label><input type="password" id="ap" autocomplete="current-password"><button id="aIn">Anmelden</button></div>
+      <div id="aOn" style="display:none"><div class="hintbox" id="aWho"></div><button id="aOff">Abmelden</button></div>
+      <div class="hintbox" id="aState">Ohne Anmeldung bleiben Änderungen nur auf diesem Gerät.</div>
+    </details>
     <details id="gen"><summary>Generator</summary>
       <label for="gn">Anzahl Pins</label><input type="number" id="gn" min="1" max="500" value="10">
       <div class="row"><button id="gGo" style="flex:1">Pins erzeugen</button><button id="gDel" style="flex:1">Test-Pins löschen</button></div>
@@ -201,6 +206,7 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
 
 
 <div id="toc"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
 <script id="data"></script>
 <script>
 const SRC='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
@@ -218,7 +224,8 @@ function migrate(d){
   return{cats,items:d.items}
 }
 let S;try{S=migrate(RO?window.DATA:JSON.parse(localStorage.getItem(KEY)))}catch(e){S=migrate(null)}
-const save=()=>{if(RO)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speicher voll: bitte Daten sichern und Fotos entfernen.')}};
+const save=()=>{saveLocal();window.rkSync&&window.rkSync()};
+const saveLocal=()=>{if(RO)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speicher voll: bitte Daten sichern und Fotos entfernen.')}};
 const esc=t=>String(t||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const cat=id=>S.cats.find(c=>c.id===id)||S.cats[0];
 const L_={prob:['Radweg fehlt','Schlechter Belag','Schlaglöcher','Bordstein nicht abgesenkt','Gefährliche Querung','Zu schmal','Zugeparkt','Schlechte Beleuchtung','Falsche Beschilderung','Hindernis/Poller','Nicht geräumt (rutschig, Schnee, Laub)','Sonstiges'],
@@ -615,7 +622,7 @@ $('#allDel').onclick=()=>{
   if(RO)return;
   const n=S.items.filter(i=>i.type==='pin').length;
   if(!n){hint('Keine Pins vorhanden.');setTimeout(()=>hint(''),1500);return}
-  if(!confirm('Wirklich alle '+n+' Pins löschen? Das lässt sich nicht rückgängig machen. Strecken und Flächen bleiben erhalten.'))return;
+  if(!confirm('Wirklich alle '+n+' Pins löschen? Wenn du angemeldet bist, werden sie für ALLE gelöscht. Das lässt sich nicht rückgängig machen. Strecken und Flächen bleiben erhalten.'))return;
   S.items=S.items.filter(i=>i.type!=='pin');save();render();hint(n+' Pins gelöscht');setTimeout(()=>hint(''),1500);
 };
 $('#gGo').onclick=()=>{
@@ -629,6 +636,88 @@ $('#gDel').onclick=()=>{
   if(RO||!confirm('Alle Test-Pins löschen?'))return;
   S.items=S.items.filter(i=>!i.gen);save();render();
 };
+
+// ---- Supabase: gemeinsames Speichern ----
+(()=>{
+if(RO||!window.supabase){$('#acc').style.display='none';return}
+const db=supabase.createClient('https://jthrhfaxwygoflfvctrp.supabase.co','sb_publishable_h9GugkfkkmTzOhrD73mMBA_oYs7fybW');
+const st=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort()):v);
+let base={};try{base=JSON.parse(localStorage.getItem('rk-sync'))||{}}catch(e){}
+const keep=()=>{try{localStorage.setItem('rk-sync',JSON.stringify(base))}catch(e){}};
+const state=t=>$('#aState').textContent=t;
+const bare=()=>S.cats.map(({on,...c})=>c);
+const ok=x=>{if(x.error)throw x.error;return x.data};
+const path=u=>String(u).split('/object/public/fotos/')[1];
+async function shrink(src){
+  const im=new Image();im.src=src;await im.decode();
+  const f=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=im.width*f;c.height=im.height*f;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  return new Promise(res=>c.toBlob(res,'image/jpeg',.75));
+}
+const drop=async(old,now=[])=>{const p=old.filter(u=>!now.includes(u)).map(path).filter(Boolean);if(p.length)await db.storage.from('fotos').remove(p)};
+async function sync(){
+  if(cur)return;
+  const user=(await db.auth.getSession()).data.session;
+  let rows=[];
+  for(let i=0;;i+=1000){const d=ok(await db.from('eintraege').select('id,data').order('id').range(i,i+999));rows=rows.concat(d);if(d.length<1000)break}
+  if(cur)return;
+  const R=new Map(rows.map(x=>[String(x.id),x.data])),Lm=new Map(S.items.map(x=>[String(x.id),x]));
+  const before=st(S.items)+st(S.cats),out=[],up=[],del=[];
+  // Kategorien
+  const rc=R.get('0');R.delete('0');
+  const changed=base.c!==undefined&&st(bare())!==base.c;
+  if(rc&&!changed){
+    const on=new Map(S.cats.map(c=>[c.id,c.on])),extra=base.c===undefined?S.cats.filter(c=>!rc.cats.some(x=>x.id===c.id)):[];
+    base.c=st(rc.cats);S.cats=rc.cats.map(c=>({...c,on:on.has(c.id)?on.get(c.id):1})).concat(extra);
+  }
+  // Einträge zusammenführen
+  for(const id of new Set([...R.keys(),...Lm.keys(),...Object.keys(base).filter(k=>k!=='c')])){
+    const a=R.get(id),l=Lm.get(id),b=base[id];
+    if(l&&st(l)===b){if(a){const same=st(a)===b;out.push(same?l:a);base[id]=st(a)}else delete base[id]}
+    else if(l){out.push(l);if(!a||st(a)!==st(l))up.push(l);else base[id]=st(l)}
+    else if(b!==undefined){if(a)del.push(id);else delete base[id]}
+    else if(a){out.push(a);base[id]=st(a)}
+  }
+  S.items=out;
+  if(before!==st(S.items)+st(S.cats)){saveLocal();renderFilter();render()}
+  keep();
+  if(!user){state('Ohne Anmeldung bleiben Änderungen nur auf diesem Gerät.');return}
+  if(st(bare())!==base.c){ok(await db.from('eintraege').upsert({id:0,data:{cats:bare()}}));base.c=st(bare())}
+  for(let n=0;n<up.length;n++){
+    const it=up[n];state('Speichere '+(n+1)+' von '+up.length+' …');
+    const ph=it.photos||[];
+    for(let i=0;i<ph.length;i++)if(ph[i].startsWith('data:')){
+      const p=it.id+'/'+Date.now()+'-'+i+'.jpg';
+      ok(await db.storage.from('fotos').upload(p,await shrink(ph[i]),{contentType:'image/jpeg'}));
+      ph[i]=db.storage.from('fotos').getPublicUrl(p).data.publicUrl;
+    }
+    const sent=st(it);
+    ok(await db.from('eintraege').upsert({id:it.id,data:JSON.parse(sent),updated_at:new Date().toISOString()}));
+    const old=base[it.id]?JSON.parse(base[it.id]).photos||[]:[];
+    base[it.id]=sent;saveLocal();keep();await drop(old,ph);
+  }
+  for(const id of del){
+    ok(await db.from('eintraege').delete().eq('id',id));
+    const old=JSON.parse(base[id]).photos||[];delete base[id];keep();await drop(old);
+  }
+  state('Alles gespeichert ('+new Date().toLocaleTimeString('de-DE')+')');
+}
+let chain=Promise.resolve(),timer;
+const run=()=>chain=chain.then(sync).catch(e=>state('Fehler beim Speichern: '+(e.message||e)));
+window.rkSync=()=>{clearTimeout(timer);timer=setTimeout(run,600)};
+db.auth.onAuthStateChange((ev,s)=>{
+  $('#aOut').style.display=s?'none':'';$('#aOn').style.display=s?'':'none';
+  $('#aWho').textContent=s?'Angemeldet als '+s.user.email:'';
+  window.rkSync();
+});
+$('#aIn').onclick=async()=>{
+  const {error}=await db.auth.signInWithPassword({email:$('#am').value.trim(),password:$('#ap').value});
+  $('#ap').value='';if(error)state('Anmeldung fehlgeschlagen: '+error.message);
+};
+$('#aOff').onclick=()=>db.auth.signOut();
+addEventListener('focus',window.rkSync);
+setInterval(()=>{if(!document.hidden)run()},120000);
+})();
 
 render();
 </script>
