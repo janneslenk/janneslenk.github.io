@@ -163,8 +163,9 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
     <h2>Download</h2>
     <button id="xHtml">Offline-Ansicht (HTML-Datei)</button>
     <div class="hintbox">Enthält alle aktuellen Daten, aber ohne „Neuer Inhalt“. Zum Weitergeben. Die Hintergrundkarte braucht Internet.</div>
-    <div class="row"><button id="xPdf" style="flex:1">Als PDF speichern (Druckdialog)</button><button id="xFrame" style="flex:1">Frame wählen</button></div>
-    <button id="xCancel" style="display:none">Abbrechen</button>
+    <button id="xPdf" aria-expanded="false" aria-controls="pdfm">Als PDF speichern</button>
+    <div id="pdfm" style="display:none"><div class="row" style="margin-top:0"><button id="xAuto" style="flex:1">Automatisch</button><button id="xFrame" style="flex:1">Manuell</button></div>
+    <button id="xCancel" style="display:none">Abbrechen</button></div>
     <div class="hintbox">Karte mit nummerierten Markierungen, darunter ein Inhaltsverzeichnis. Es werden nur die Einträge gezeigt, die der Filter gerade anzeigt.</div>
     <button id="xJson">Daten sichern (JSON)</button>
     <button id="xImp">Daten laden (zusammenführen)</button>
@@ -545,7 +546,7 @@ const dump=()=>JSON.stringify(S).replace(/</g,'\\u003c');
 $('#xJson').onclick=()=>dl(new Blob([JSON.stringify(S)],{type:'application/json'}),'radkarte-eberswalde.json');
 $('#xHtml').onclick=()=>dl(new Blob([SRC.replace(/<script id="data">[\s\S]*?<\/script>/,()=>'<script id="data">window.DATA='+dump()+'<'+'/script>')],{type:'text/html'}),'radkarte-eberswalde-ansicht.html');
 let prev=null,ready=false;
-function frameOff(){const f=$('#frame');if(f)f.remove();$('#xFrame').textContent='Frame wählen';$('#xFrame').classList.remove('on');$('#xCancel').style.display='none';hint('')}
+function frameOff(){const f=$('#frame');if(f)f.remove();$('#xFrame').textContent='Manuell';$('#xFrame').classList.remove('on');$('#xCancel').style.display='none';hint('')}
 function frameSize(){const f=$('#frame');if(!f)return;const m=map.getSize(),w=Math.max(100,Math.min(m.x-32,(m.y-32)*1050/690));f.style.width=w+'px';f.style.height=w*690/1050+'px'}
 map.on('resize',frameSize);
 $('#xCancel').onclick=frameOff;
@@ -558,7 +559,7 @@ $('#xFrame').onclick=()=>{
   }
   const a=f.getBoundingClientRect(),m=map.getContainer().getBoundingClientRect();
   const b=L.latLngBounds(map.containerPointToLatLng([a.left-m.left,a.top-m.top]),map.containerPointToLatLng([a.right-m.left,a.bottom-m.top]));
-  frameOff();printPdf(b);
+  frameOff();pdfMenu(false);printPdf(b);
 };
 async function printPdf(frame){
   if(prev)return;
@@ -571,7 +572,8 @@ async function printPdf(frame){
   else map.fitBounds(L.featureGroup(vis.map(i=>OBJ.get(i))).getBounds(),{padding:[40,40],maxZoom:17,animate:false});
   numL.clearLayers();
   const ty=it=>({pin:'Pin',line:it.street?'Straße':'Strecke',area:'Fläche'}[it.type]);
-  vis.forEach((it,n)=>{const o=OBJ.get(it),ll=o.getLatLng?o.getLatLng():o.getBounds().getCenter();
+  vis.forEach((it,n)=>{const o=OBJ.get(it),c=o.getLatLng?o.getLatLng():o.getBounds().getCenter(),
+      ll=frame&&!frame.contains(c)?L.latLng(Math.min(frame.getNorth(),Math.max(frame.getSouth(),c.lat)),Math.min(frame.getEast(),Math.max(frame.getWest(),c.lng))):c;
     L.marker(ll,{interactive:false,zIndexOffset:1000,icon:L.divIcon({className:'',iconSize:[0,0],html:`<div class="num${it.type==='pin'?' up':''}">${n+1}</div>`})}).addTo(numL)});
   $('#toc').innerHTML='<h2>Inhaltsverzeichnis</h2><table><tr><th>Nr.</th><th>Titel</th><th>Art</th><th>Kategorie</th><th>Details</th><th>Notiz</th><th>Fotos</th></tr>'+vis.map((it,n)=>`<tr><td>${n+1}</td><td>${esc(it.title)||'Ohne Titel'}</td><td>${ty(it)}</td><td><i style="background:${color(it)}"></i>${esc(cat(it.cat).name)}</td><td>${[txt(it,'prob'),txt(it,'infra'),it.urg&&'Dringlichkeit: '+it.urg,it.status].filter(Boolean).map(esc).join('<br>')}</td><td>${esc(it.note)}</td><td>${(it.photos||[]).map(p=>`<img src="${p}" alt="">`).join('')}</td></tr>`).join('')+'</table>';
   await Promise.race([new Promise(r=>base.once('load',r)),new Promise(r=>setTimeout(r,2500))]);
@@ -584,7 +586,9 @@ function endPrint(){
 }
 addEventListener('afterprint',endPrint);
 document.addEventListener('pointerdown',()=>{if(ready)endPrint()});
-$('#xPdf').onclick=()=>{frameOff();printPdf()};
+const pdfMenu=o=>{$('#pdfm').style.display=o?'':'none';$('#xPdf').setAttribute('aria-expanded',o)};
+$('#xPdf').onclick=()=>{const o=$('#pdfm').style.display==='none';if(!o)frameOff();pdfMenu(o)};
+$('#xAuto').onclick=()=>{frameOff();pdfMenu(false);printPdf()};
 $('#xImp').onclick=()=>$('#impf').click();
 $('#impf').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
