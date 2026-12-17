@@ -90,6 +90,13 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
 #map{position:relative;flex:none;width:1050px;height:690px;break-after:page}
 #toc{display:block;color:#000;background:#fff}}
 </style>
+<style>
+#login{position:fixed;inset:0;z-index:5000;background:var(--card);display:flex;align-items:center;justify-content:center;padding:20px}
+#login>div{width:100%;max-width:320px;display:flex;flex-direction:column;gap:8px}#login input,#login button{padding:11px;font-size:16px;box-sizing:border-box;width:100%}
+#who{margin-left:auto;font-size:11px;opacity:.7}
+body[data-role=guest] :is(#navNew,#zp){display:none!important}
+body[data-role=guest] :is(#gen,#allDel,#xImp,#nn,#nc,#nb,input[data-col]),body[data-role=member] :is(#gen,#allDel,#xImp,#nn,#nc,#nb,input[data-col]){display:none!important}
+</style>
 </head>
 <body>
 <aside id="sb"><div id="sc">
@@ -98,7 +105,7 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
     <button class="nav" data-go="new" id="navNew">Neuer Inhalt</button>
     <button class="nav" data-go="filter">Filter <small id="fcount"></small></button>
     <button class="nav" data-go="dl">Download</button>
-    <div class="foot"><button data-go="set" aria-label="Einstellungen">⚙</button><span id="count"></span></div>
+    <div class="foot"><button data-go="set" aria-label="Einstellungen">⚙</button><span id="count"></span><span id="who"></span></div>
   </section>
 
   <section data-v="new">
@@ -183,8 +190,7 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
     <button id="kb">Speichern</button></details>
     <label class="chk"><span>Dark Mode</span><span class="sw"><input type="checkbox" id="dark" role="switch"><b></b></span></label>
     <details id="acc" open><summary>Anmeldung</summary>
-      <div id="aOut"><label for="am">E-Mail</label><input type="email" id="am" autocomplete="username"><label for="ap">Passwort</label><input type="password" id="ap" autocomplete="current-password"><button id="aIn">Anmelden</button></div>
-      <div id="aOn" style="display:none"><div class="hintbox" id="aWho"></div><button id="aOff">Abmelden</button></div>
+      <div><div class="hintbox" id="aWho"></div><button id="aOff">Zur Anmeldung</button></div>
       <div class="hintbox" id="aState">Ohne Anmeldung bleiben Änderungen nur auf diesem Gerät.</div>
     </details>
     <details id="gen"><summary>Generator</summary>
@@ -207,11 +213,14 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
 
 <div id="toc"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+<div id="login" style="display:none"><div><h2>Radkarte Eberswalde</h2>
+<label for="am">E-Mail</label><input type="email" id="am" autocomplete="username"><label for="ap">Passwort</label><input type="password" id="ap" autocomplete="current-password">
+<button id="aIn" class="on">Anmelden</button><button id="aGuest">Als Gast fortfahren</button><p id="aErr" role="alert"></p></div></div>
 <script id="data"></script>
 <script>
 const SRC='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const RO=!!window.DATA;
+const VIEW=!!window.DATA;let RO=VIEW;
 const KEY='eberswalde-radkarte-v1';
 const DEF={cats:[{id:'perfekt',name:'Perfekt',color:'#1fbf5b',on:1},{id:'befahrbar',name:'Befahrbar',color:'#0b5d2e',on:1},{id:'besser',name:'Verbesserbar',color:'#1f6fd1',on:1},{id:'gefahr',name:'Gefährlich',color:'#d93025',on:1},{id:'unbefahrbar',name:'Unbefahrbar',color:'#7b3fa0',on:1},{id:'sonstiges',name:'Sonstiges',color:'#f57c00',on:1}],items:[]};
 const CMAP={gut:'perfekt',luecke:'unbefahrbar',info:'sonstiges'};
@@ -223,9 +232,9 @@ function migrate(d){
   d.items.forEach(i=>{i.cat=CMAP[i.cat]||i.cat;if(i.photo&&!i.photos)i.photos=[i.photo];delete i.photo});
   return{cats,items:d.items}
 }
-let S;try{S=migrate(RO?window.DATA:JSON.parse(localStorage.getItem(KEY)))}catch(e){S=migrate(null)}
+let S;try{S=migrate(VIEW?window.DATA:JSON.parse(localStorage.getItem(KEY)))}catch(e){S=migrate(null)}
 const save=()=>{saveLocal();window.rkSync&&window.rkSync()};
-const saveLocal=()=>{if(RO)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speicher voll: bitte Daten sichern und Fotos entfernen.')}};
+const saveLocal=()=>{if(VIEW)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Speicher voll: bitte Daten sichern und Fotos entfernen.')}};
 const esc=t=>String(t||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const cat=id=>S.cats.find(c=>c.id===id)||S.cats[0];
 const L_={prob:['Radweg fehlt','Schlechter Belag','Schlaglöcher','Bordstein nicht abgesenkt','Gefährliche Querung','Zu schmal','Zugeparkt','Schlechte Beleuchtung','Falsche Beschilderung','Hindernis/Poller','Nicht geräumt (rutschig, Schnee, Laub)','Sonstiges'],
@@ -390,7 +399,7 @@ $('#bSave').onclick=()=>{
 $('#bDel').onclick=()=>{
   if(!cur||RO)return;
   if(isNew){back();return}
-  if(confirm('Eintrag löschen?')){S.items=S.items.filter(i=>i!==cur);save();cur=null;render();stack=[];go('main',false)}
+  if(window.rkMay&&!window.rkMay(cur.id))alert('Du kannst nur eigene Einträge löschen.');else if(confirm('Eintrag löschen?')){S.items=S.items.filter(i=>i!==cur);save();cur=null;render();stack=[];go('main',false)}
 };
 
 /* Modi */
@@ -639,12 +648,31 @@ $('#gDel').onclick=()=>{
 
 // ---- Supabase: gemeinsames Speichern ----
 (()=>{
-if(RO||!window.supabase){$('#acc').style.display='none';return}
+if(VIEW||!window.supabase){$('#acc').style.display='none';return}
 const db=supabase.createClient('https://jthrhfaxwygoflfvctrp.supabase.co','sb_publishable_h9GugkfkkmTzOhrD73mMBA_oYs7fybW');
 const st=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort()):v);
 let base={};try{base=JSON.parse(localStorage.getItem('rk-sync'))||{}}catch(e){}
 const keep=()=>{try{localStorage.setItem('rk-sync',JSON.stringify(base))}catch(e){}};
 const state=t=>$('#aState').textContent=t;
+let role='',uid=null,owners=new Map();
+const may=id=>role==='admin'||(role==='member'&&(!owners.has(String(id))||owners.get(String(id))===uid));
+window.rkMay=may;
+function setRole(x){
+  if(x===role)return;role=x;RO=x==='guest';document.body.dataset.role=x;
+  $('#who').textContent={admin:'Admin',member:'Mitglied',guest:'Gast'}[x];
+  $('#bSave').disabled=$('#bDel').disabled=true;go('main',false);stack=[];renderFilter();render();
+}
+async function login(user){
+  if(!user){uid=null;setRole('guest');return}
+  if(uid===user.id)return;
+  const admin=ok(await db.from('admins').select('user_id').eq('user_id',user.id)).length>0;
+  uid=user.id;setRole(admin?'admin':'member');
+  const key=ok(await db.from('config').select('value').eq('name','maptiler'))[0]?.value;
+  if(key){localStorage.setItem('rk-maptiler',key);$('#key').value=key;setBase()}
+  else if(admin)await saveKey();
+}
+async function saveKey(){const v=$('#key').value.trim();if(role==='admin'&&v)ok(await db.from('config').upsert({name:'maptiler',value:v}))}
+$('#kb').addEventListener('click',()=>saveKey().catch(e=>state('API-Key nicht gespeichert: '+e.message)));
 const bare=()=>S.cats.map(({on,...c})=>c);
 const ok=x=>{if(x.error)throw x.error;return x.data};
 const path=u=>String(u).split('/object/public/fotos/')[1];
@@ -658,15 +686,17 @@ const drop=async(old,now=[])=>{const p=old.filter(u=>!now.includes(u)).map(path)
 async function sync(){
   if(cur)return;
   const user=(await db.auth.getSession()).data.session;
+  await login(user&&user.user);
   let rows=[];
-  for(let i=0;;i+=1000){const d=ok(await db.from('eintraege').select('id,data').order('id').range(i,i+999));rows=rows.concat(d);if(d.length<1000)break}
+  for(let i=0;;i+=1000){const d=ok(await db.from('eintraege').select('id,data,owner').order('id').range(i,i+999));rows=rows.concat(d);if(d.length<1000)break}
   if(cur)return;
+  owners=new Map(rows.map(x=>[String(x.id),x.owner]));
   const R=new Map(rows.map(x=>[String(x.id),x.data])),Lm=new Map(S.items.map(x=>[String(x.id),x]));
   const before=st(S.items)+st(S.cats),out=[],up=[],del=[];
   // Kategorien
   const rc=R.get('0');R.delete('0');
   const changed=base.c!==undefined&&st(bare())!==base.c;
-  if(rc&&!changed){
+  if(rc&&(!changed||role!=='admin')){
     const on=new Map(S.cats.map(c=>[c.id,c.on])),extra=base.c===undefined?S.cats.filter(c=>!rc.cats.some(x=>x.id===c.id)):[];
     base.c=st(rc.cats);S.cats=rc.cats.map(c=>({...c,on:on.has(c.id)?on.get(c.id):1})).concat(extra);
   }
@@ -675,14 +705,14 @@ async function sync(){
     const a=R.get(id),l=Lm.get(id),b=base[id];
     if(l&&st(l)===b){if(a){const same=st(a)===b;out.push(same?l:a);base[id]=st(a)}else delete base[id]}
     else if(l){out.push(l);if(!a||st(a)!==st(l))up.push(l);else base[id]=st(l)}
-    else if(b!==undefined){if(a)del.push(id);else delete base[id]}
+    else if(b!==undefined){if(!a)delete base[id];else if(may(id))del.push(id);else{out.push(a);base[id]=st(a)}}
     else if(a){out.push(a);base[id]=st(a)}
   }
   S.items=out;
   if(before!==st(S.items)+st(S.cats)){saveLocal();renderFilter();render()}
   keep();
-  if(!user){state('Ohne Anmeldung bleiben Änderungen nur auf diesem Gerät.');return}
-  if(st(bare())!==base.c){ok(await db.from('eintraege').upsert({id:0,data:{cats:bare()}}));base.c=st(bare())}
+  if(!user){state('Als Gast: nur ansehen, filtern und herunterladen.');return}
+  if(role==='admin'&&st(bare())!==base.c){ok(await db.from('eintraege').upsert({id:0,data:{cats:bare()}}));base.c=st(bare())}
   for(let n=0;n<up.length;n++){
     const it=up[n];state('Speichere '+(n+1)+' von '+up.length+' …');
     const ph=it.photos||[];
@@ -694,7 +724,7 @@ async function sync(){
     const sent=st(it);
     ok(await db.from('eintraege').upsert({id:it.id,data:JSON.parse(sent),updated_at:new Date().toISOString()}));
     const old=base[it.id]?JSON.parse(base[it.id]).photos||[]:[];
-    base[it.id]=sent;saveLocal();keep();await drop(old,ph);
+    if(!owners.get(String(it.id))&&!R.has(String(it.id)))owners.set(String(it.id),uid);base[it.id]=sent;saveLocal();keep();await drop(old,ph);
   }
   for(const id of del){
     ok(await db.from('eintraege').delete().eq('id',id));
@@ -705,16 +735,23 @@ async function sync(){
 let chain=Promise.resolve(),timer;
 const run=()=>chain=chain.then(sync).catch(e=>state('Fehler beim Speichern: '+(e.message||e)));
 window.rkSync=()=>{clearTimeout(timer);timer=setTimeout(run,600)};
+const overlay=o=>$('#login').style.display=o?'':'none';
+setRole('guest');
 db.auth.onAuthStateChange((ev,s)=>{
-  $('#aOut').style.display=s?'none':'';$('#aOn').style.display=s?'':'none';
-  $('#aWho').textContent=s?'Angemeldet als '+s.user.email:'';
+  overlay(!s&&!sessionStorage.getItem('rk-guest'));
+  $('#aWho').textContent=s?'Angemeldet als '+s.user.email:'Gast';
+  $('#aOff').textContent=s?'Abmelden':'Zur Anmeldung';
+  if(ev==='SIGNED_OUT'){localStorage.removeItem('rk-maptiler');$('#key').value='';setBase()}
   window.rkSync();
 });
-$('#aIn').onclick=async()=>{
+const signIn=async()=>{
+  $('#aErr').textContent='';
   const {error}=await db.auth.signInWithPassword({email:$('#am').value.trim(),password:$('#ap').value});
-  $('#ap').value='';if(error)state('Anmeldung fehlgeschlagen: '+error.message);
+  $('#ap').value='';if(error)$('#aErr').textContent='Anmeldung fehlgeschlagen: '+error.message;
 };
-$('#aOff').onclick=()=>db.auth.signOut();
+$('#aIn').onclick=signIn;$('#ap').onkeydown=e=>{if(e.key==='Enter')signIn()};
+$('#aGuest').onclick=()=>{sessionStorage.setItem('rk-guest','1');overlay(false)};
+$('#aOff').onclick=async()=>{sessionStorage.removeItem('rk-guest');if((await db.auth.getSession()).data.session)await db.auth.signOut();else overlay(true)};
 addEventListener('focus',window.rkSync);
 setInterval(()=>{if(!document.hidden)run()},120000);
 })();
