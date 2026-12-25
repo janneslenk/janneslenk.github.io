@@ -95,7 +95,7 @@ html,body{height:auto;overflow:visible;display:block;background:#fff;-webkit-pri
 #login>div{width:100%;max-width:320px;display:flex;flex-direction:column;gap:8px}#login input,#login button{padding:11px;font-size:16px;box-sizing:border-box;width:100%}
 #who{margin-left:auto;font-size:11px;opacity:.7}
 body[data-role=guest] :is(#navNew,#zp){display:none!important}
-body[data-role=guest] :is(#gen,#allDel,#xImp,#nn,#nc,#nb,input[data-col]),body[data-role=member] :is(#gen,#allDel,#xImp,#nn,#nc,#nb,input[data-col]){display:none!important}
+body[data-role=guest] :is(#gen,#bk,#allDel,#xImp,#nn,#nc,#nb,input[data-col]),body[data-role=member] :is(#gen,#bk,#allDel,#xImp,#nn,#nc,#nb,input[data-col]){display:none!important}
 </style>
 </head>
 <body>
@@ -192,6 +192,14 @@ body[data-role=guest] :is(#gen,#allDel,#xImp,#nn,#nc,#nb,input[data-col]),body[d
     <details id="acc" open><summary>Anmeldung</summary>
       <div><div class="hintbox" id="aWho"></div><button id="aOff">Zur Anmeldung</button></div>
       <div class="hintbox" id="aState">Ohne Anmeldung bleiben Änderungen nur auf diesem Gerät.</div>
+    </details>
+    <details id="bk"><summary>Backup wiederherstellen</summary>
+      <label for="bkRepo">Backup-Repository (name/repo)</label><input type="text" id="bkRepo" placeholder="deinname/radkarte-backup" autocomplete="off">
+      <label for="bkTok">GitHub-Token (nur Lesen)</label><input type="password" id="bkTok" autocomplete="off">
+      <button id="bkLoad">Backups laden</button>
+      <div id="bkBox" style="display:none"><label for="bkSel">Backup vom</label><select id="bkSel"></select>
+      <button id="bkGo" style="color:#d93025">Dieses Backup wiederherstellen</button></div>
+      <div class="hintbox">Ersetzt alle Daten der Karte für alle Mitglieder durch den gewählten Stand. Vorher wird der aktuelle Stand als JSON heruntergeladen.</div>
     </details>
     <details id="gen"><summary>Generator</summary>
       <label for="gn">Anzahl Pins</label><input type="number" id="gn" min="1" max="500" value="10">
@@ -752,6 +760,38 @@ const signIn=async()=>{
 $('#aIn').onclick=signIn;$('#ap').onkeydown=e=>{if(e.key==='Enter')signIn()};
 $('#aGuest').onclick=()=>{sessionStorage.setItem('rk-guest','1');overlay(false)};
 $('#aOff').onclick=async()=>{sessionStorage.removeItem('rk-guest');if((await db.auth.getSession()).data.session)await db.auth.signOut();else overlay(true)};
+
+{
+const saved=JSON.parse(localStorage.getItem('rk-bk')||'{}');$('#bkRepo').value=saved.repo||'';$('#bkTok').value=saved.token||'';
+const gh=async p=>{
+  const repo=$('#bkRepo').value.trim(),res=await fetch('https://api.github.com/repos/'+repo+p,{headers:{Authorization:'Bearer '+$('#bkTok').value.trim(),Accept:'application/vnd.github.raw+json'}});
+  if(!res.ok)throw new Error('GitHub meldet '+res.status+'. Repository, Token und Berechtigung prüfen.');
+  return res.json();
+};
+$('#bkLoad').onclick=async()=>{
+  try{
+    localStorage.setItem('rk-bk',JSON.stringify({repo:$('#bkRepo').value.trim(),token:$('#bkTok').value.trim()}));
+    const files=(await gh('/contents/daten')).map(f=>f.name).filter(n=>/^eintraege-\d{4}-\d\d-\d\d\.json$/.test(n)).sort().reverse();
+    if(!files.length)throw new Error('Keine Backups gefunden.');
+    $('#bkSel').replaceChildren(...files.map(n=>{const o=document.createElement('option'),d=n.match(/(\d{4})-(\d\d)-(\d\d)/);o.value=n;o.textContent=d[3]+'.'+d[2]+'.'+d[1];return o}));
+    $('#bkBox').style.display='';state(files.length+' Backups gefunden.');
+  }catch(e){state(e.message)}
+};
+$('#bkGo').onclick=async()=>{
+  if(role!=='admin'||cur)return;
+  try{
+    const name=$('#bkSel').value,rows=await gh('/contents/daten/'+name);
+    if(!Array.isArray(rows))throw new Error('Backup-Datei hat ein unerwartetes Format.');
+    const items=rows.filter(x=>x.id!==0&&x.data).map(x=>({...x.data,id:x.id})),cats=(rows.find(x=>x.id===0)||{}).data;
+    if(!confirm('Alle aktuellen Daten ('+S.items.length+' Einträge) werden für ALLE durch das Backup vom '+$('#bkSel').selectedOptions[0].textContent+' ('+items.length+' Einträge) ersetzt. Fortfahren?'))return;
+    $('#xJson').click();
+    state('Stelle wieder her …');await run();
+    S.items=items;
+    if(cats&&cats.cats)S.cats=cats.cats.map(c=>({...c,on:1}));
+    saveLocal();renderFilter();render();await run();
+  }catch(e){state('Wiederherstellung fehlgeschlagen: '+e.message)}
+};
+}
 addEventListener('focus',window.rkSync);
 setInterval(()=>{if(!document.hidden)run()},120000);
 })();
